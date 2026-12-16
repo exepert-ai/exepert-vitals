@@ -109,8 +109,8 @@ the tests run:
 | **Soft** | OpenCode's own values: a 1 px sink, subtle edges and shadows |
 | **Flat** | no gradients, bevels or shadows |
 
-Depth has a memory cost: Flat uses about 2 MB less than Tactile (see
-[Budgets, measured](#budgets-measured)).
+All three levels cost the same memory: each card, key or meter is one
+triangle mesh, drawn in one call (see [Budgets, measured](#budgets-measured)).
 
 **Settings** open from the gear or with **Ctrl+,** (Escape closes them).
 Every change applies at once.
@@ -137,7 +137,7 @@ Download `exepert-vitals-vX.Y.Z-windows-x86_64.zip` from
 1. Check it against `SHA256SUMS`:
 
    ```powershell
-   (Get-FileHash .\exepert-vitals-v0.2.0-windows-x86_64.zip -Algorithm SHA256).Hash
+   (Get-FileHash .\exepert-vitals-v0.2.1-windows-x86_64.zip -Algorithm SHA256).Hash
    ```
 
 2. Unzip it anywhere and run `exepert-vitals.exe`.
@@ -222,7 +222,7 @@ python scripts/validate-report.py report.json
 
 ## Budgets, measured
 
-The monitor holds itself to these budgets. The figures below are for v0.2.0
+The monitor holds itself to these budgets. The figures below are for v0.2.1
 (ReleaseSmall), at the default Tactile depth unless a row says otherwise.
 They were measured on the author's PC:
 
@@ -230,31 +230,41 @@ They were measured on the author's PC:
 - about 610 processes and 17,000 threads running;
 - EXEPERT Desktop Stable running with 43 processes.
 
-A second `exepert-vitals record --pid <monitor>` instance measured the
-window over 2 to 4 minutes, after a 2-minute warm-up (WARP's memory settles
-only after about a minute).
+The monitor's memory moves by about 2 MB from one run to the next, so each
+memory figure is a median over copies running at the same time: three
+copies of each build, twice with no target (six in all) and once watching
+EXEPERT. A second `exepert-vitals record` instance measured each copy over
+2 minutes, after a 2-minute warm-up (WARP's memory settles only after about
+a minute). v0.1.2 and 0.2.0 ran alongside, for comparison.
 
 | Budget | Target | Measured |
 |---|---|---|
-| exe size | under 2 MB | **2,028,544 bytes** (1.93 MiB, baseline x86-64) |
-| idle private memory, no target, Flat depth | under 15 MB | 19.1 MB commit, **14.8 MB** private working set (p50) |
-| idle private memory, no target, Tactile depth | under 15 MB | 21.2 MB commit, 17.1 MB private working set (p50) |
-| idle private memory, watching EXEPERT (43 processes), GPU statistics on, Tactile | under 15 MB | 23.4 MB commit, 19.5 MB private working set (p50) |
+| exe size | under 2 MB | **2,031,104 bytes** (1.94 MiB, baseline x86-64) |
+| idle private memory, no target | under 15 MB | 17.6 MB commit, **14.1 MB** private working set (median) |
+| idle private memory, watching EXEPERT (43 processes), GPU statistics on | under 15 MB | 21.3 MB commit, 16.7 MB private working set (median) |
 | sampling | 1 Hz | every 0.99–1.00 s; a sample takes 11–20 ms here |
 | wake-ups while minimised | 0 | **0/s** (p50, p95 and max over 60 s, 0% CPU) |
 | redraw only on change | yes | one frame per sample, plus input and hover and press animations; none while minimised |
 
-**Depth costs memory.** Shadows, bevels and the skirts of keys are extra
-draw calls, and WARP keeps pools of the buffers they use. With no target,
-v0.1.2 (no depth) measured 19.3 MB commit and 13.5 MB private working set:
+| Median commit / private working set | No target | Watching EXEPERT |
+|---|---|---|
+| v0.1.2 (no depth) | 19.1 / 13.5 MB | 21.1 / 16.4 MB |
+| 0.2.0, Tactile | 21.3 / 16.6 MB | 25.4 / 19.7 MB |
+| **0.2.1, Tactile** | **17.6 / 14.1 MB** | **21.3 / 16.7 MB** |
+| 0.2.1, Flat | 17.2 / 13.1 MB | |
 
-- **Flat** costs about what v0.1.2 did, and is the level that meets the
-  idle-memory budget on Task Manager's Memory column (the private working
-  set);
-- **Tactile** adds about 2 MB of commit and 3.6 MB of private working set.
+**Depth costs no memory now.** In 0.2.0 each card, key, switch and meter
+was three to six of dvui's fills, each its own draw call, with a texture for
+every gradient. 0.2.1 draws each one as a single triangle mesh, its
+gradients in vertex colours (`src/depth.zig`). That gave back about 4 MB of
+commit and 2.5 MB of private working set, and Tactile and Flat now measure
+within the run-to-run spread of each other. (0.2.0's README compared single
+runs.)
 
-The commit is over 15 MB in steady state at every level, so **the
-idle-memory budget is not met there**, as in v0.1.2.
+Task Manager's Memory column is the private working set: it is under 15 MB
+with no target and just over it while watching EXEPERT. The commit is over
+15 MB in steady state, so **the idle-memory budget is not met there**, as in
+v0.1.2.
 
 - **First minute.** Commit is 12–13 MB.
 - **After about a minute.** Direct3D's software rasteriser (WARP) grows its
@@ -291,7 +301,8 @@ idle-memory budget is not met there**, as in v0.1.2.
 - **Freed between samples.** The kernel's process list (about 1.5 MB) is
   freed after each sample.
 - **Few draw calls.** 33 WebView2 renderers fold into one row, and each
-  sparkline is one triangle mesh.
+  card, key, switch, meter and sparkline is one triangle mesh, with its
+  gradients in vertex colours rather than textures.
 
 Shell add-ons that inject into every process (Windhawk and Start11 on the
 author's PC) add a thread and some memory to the monitor too.
@@ -336,7 +347,7 @@ a `v*` tag publishes a release with the zip and `SHA256SUMS`.
 | `src/stats.zig` | rates, wake-ups, percentiles, leak slope (pure, tested) |
 | `src/report.zig`, `src/history.zig` | the JSON exports (tested by parsing their output) |
 | `src/gui.zig` | the window and the Settings window |
-| `src/depth.zig` | raised, floating and pressed-in surfaces; keys, switches, segmented choices |
+| `src/depth.zig` | one-mesh surfaces (raised, pressed-in, the header bar), keys, switches, segmented choices, meters |
 | `src/palette.zig`, `src/themes_gen.zig` | palettes, contrast checks, depth levels (pure, tested); the generated OpenCode themes |
 | `src/theme.zig` | the active palette as dvui colours and a dvui theme |
 | `src/settings.zig` | `settings.json`: defaults, parsing, clamping, saving (tested) |

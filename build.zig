@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const version = "0.2.0";
+const version = "0.2.1";
 
 pub fn build(b: *std.Build) void {
     // A portable exe by default: baseline x86-64 Windows, not the build

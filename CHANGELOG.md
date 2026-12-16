@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.1 (2026-12-17)
+
+- **Tactile depth no longer costs memory.** Each card, key, switch, meter, dot and sparkline well is now one triangle mesh, drawn in one call, with its two-stop gradients as vertex colours (`src/depth.zig`). In 0.2.0 each was three to six of dvui's fills, each a draw call of its own, with a ramp texture for every gradient.
+  - Measured as medians over copies running side by side (three per build, two runs with no target):
+
+    | Commit / private working set | No target | Watching EXEPERT |
+    |---|---|---|
+    | 0.2.0, Tactile | 21.3 / 16.6 MB | 25.4 / 19.7 MB |
+    | 0.2.1, Tactile | 17.6 / 14.1 MB | 21.3 / 16.7 MB |
+    | v0.1.2 (no depth) | 19.1 / 13.5 MB | 21.1 / 16.4 MB |
+
+  - Tactile is back under 15 MB of private working set with no target. Flat measures the same as Tactile, within the run-to-run spread.
+  - 0.2.0's notes compared single runs, which differ by about 2 MB from one run to the next; its Flat figure was one of those.
+- The look is unchanged: the same bevels, skirts, shadows and wells, drawn in one call each.
+- The exe grows by 2,560 bytes to 2,031,104.
+
 ## 0.2.0 (2026-12-17)
 
 - **Depth, in the style of OpenCode (Rune).**

@@ -781,13 +781,19 @@ fn cell(src: std.builtin.SourceLocation, id: usize, s: []const u8, w: f32, right
 
 /// A line of `values` (oldest first) scaled from zero to its peak, the
 /// newest point at the right edge, over an area that fades out toward the
-/// baseline, in a well pressed into the card. Area and line are one
+/// baseline, in a well pressed into the card. Well, area and line are one
 /// triangle mesh, drawn in one call: the backend makes new buffers for
 /// every draw call, and a path stroke's tessellated joins made WARP hold
 /// about 10 MB more once the line had a minute of points.
 fn sparkline(src: std.builtin.SourceLocation, id: usize, values: []const f32, slots: usize, color: dvui.Color, height: f32) void {
-    var box = dvui.box(src, .{}, depth.inset(.{ .id_extra = id, .expand = .horizontal, .min_size_content = .{ .w = 60, .h = height }, .padding = .all(3), .margin = .{ .x = 0, .y = sp(5), .w = 0, .h = 0 } }));
+    // Padding 4: the well's edge pixel and 3 inside it.
+    var box = dvui.box(src, .{}, .{ .id_extra = id, .expand = .horizontal, .min_size_content = .{ .w = 60, .h = height }, .padding = .all(4), .margin = .{ .x = 0, .y = sp(5), .w = 0, .h = 0 } });
     defer box.deinit();
+    const ws = box.data().borderRectScale();
+    if (ws.r.empty()) return;
+    var m: depth.Mesh = .{};
+    defer m.draw();
+    m.well(ws.r, @max(3, th.params.corner * 0.6) * ws.s, ws.s, th.base);
     const rs = box.data().contentRectScale();
     const r = rs.r;
     if (values.len < 2 or r.w < 4 or r.h < 4) return;
@@ -804,26 +810,27 @@ fn sparkline(src: std.builtin.SourceLocation, id: usize, values: []const f32, sl
     // Per point: two area vertices (top, baseline) and two line vertices
     // (above and below the top); per segment: two area and two line
     // triangles.
-    var tb = dvui.Triangles.Builder.init(arena(), n * 4, (n - 1) * 12) catch return;
-    const fill_top: dvui.Color.PMA = .fromColor(color.opacity(@as(f32, if (th.dark) 0.34 else 0.26)));
-    const fill_bottom: dvui.Color.PMA = .fromColor(color.opacity(0.02));
-    const ink: dvui.Color.PMA = .fromColor(color);
+    m.reserve(n * 4);
+    const first: usize = m.vtx.items.len;
+    const fill_top = color.opacity(@as(f32, if (th.dark) 0.34 else 0.26));
+    const fill_bottom = color.opacity(0.02);
     const half = 0.8 * rs.s;
     for (values, 0..) |v, i| {
         const x = x0 + step * @as(f32, @floatFromInt(i));
         const vv = if (std.math.isNan(v)) 0 else v;
         const y = base - r.h * (vv / peak);
-        tb.appendVertex(.{ .pos = .{ .x = x, .y = y }, .col = fill_top });
-        tb.appendVertex(.{ .pos = .{ .x = x, .y = base }, .col = fill_bottom });
-        tb.appendVertex(.{ .pos = .{ .x = x, .y = y - half }, .col = ink });
-        tb.appendVertex(.{ .pos = .{ .x = x, .y = y + half }, .col = ink });
+        _ = m.vertex(x, y, fill_top);
+        _ = m.vertex(x, base, fill_bottom);
+        _ = m.vertex(x, y - half, color);
+        _ = m.vertex(x, y + half, color);
     }
     for (0..n - 1) |i| {
-        const a: dvui.Vertex.Index = @intCast(i * 4);
-        tb.appendTriangles(&.{ a, a + 1, a + 4, a + 1, a + 5, a + 4 });
-        tb.appendTriangles(&.{ a + 2, a + 3, a + 6, a + 3, a + 7, a + 6 });
+        const a: dvui.Vertex.Index = @intCast(first + i * 4);
+        m.tri(a, a + 1, a + 4);
+        m.tri(a + 1, a + 5, a + 4);
+        m.tri(a + 2, a + 3, a + 6);
+        m.tri(a + 3, a + 7, a + 6);
     }
-    dvui.renderTriangles(tb.build_unowned(), null) catch {};
 }
 
 /// A horizontal bar for a fraction 0..1: a raised fill in a pressed-in track.
@@ -831,24 +838,16 @@ fn meter(src: std.builtin.SourceLocation, id: usize, frac: f64, color: dvui.Colo
     var box = dvui.box(src, .{}, .{ .id_extra = id, .expand = .horizontal, .min_size_content = .{ .w = 40, .h = 8 }, .margin = .{ .x = 0, .y = 3, .w = 0, .h = 3 }, .gravity_y = if (in_row) 0.5 else null });
     defer box.deinit();
     const rs = box.data().contentRectScale();
-    const r = rs.r;
-    if (r.empty()) return;
-    depth.drawWell(r, rs.s, th.base, 4);
-    const f: f32 = @floatCast(std.math.clamp(frac, 0, 1));
-    if (f > 0) {
-        const pad = 1 * rs.s;
-        const done: dvui.Rect.Physical = .{ .x = r.x + pad, .y = r.y + pad, .w = @max((r.w - 2 * pad) * f, 5 * rs.s), .h = r.h - 2 * pad };
-        depth.drawLifted(done, rs.s, color, 3, false);
-    }
+    depth.meter(rs.r, rs.s, @floatCast(std.math.clamp(frac, 0, 1)), color);
 }
 
 /// A raised card (`--v2-elevation-raised`), with room under it for its shadow.
 fn panel(src: std.builtin.SourceLocation, id: usize, opts: dvui.Options) *dvui.BoxWidget {
-    var o = depth.raised(opts);
+    var o = opts;
     o.id_extra = id;
     o.padding = o.padding orelse .all(sp(11));
     o.margin = o.margin orelse .{ .x = sp(6), .y = sp(5), .w = sp(6), .h = sp(6) + th.params.offset };
-    return dvui.box(src, .{}, o);
+    return depth.box(src, .{}, o, .{ .raised = th.layer1 });
 }
 
 fn heading(src: std.builtin.SourceLocation, id: usize, s: []const u8) void {
@@ -922,15 +921,10 @@ const search_entry = struct {
 };
 
 fn header() void {
-    var bar = dvui.box(@src(), .{ .dir = .horizontal }, .{
+    var bar = depth.box(@src(), .{ .dir = .horizontal }, .{
         .expand = .horizontal,
-        .background = true,
-        .color_fill = depth.vgrad(th.base.lerp(.white, th.params.gradient * 0.5), th.base),
-        .border = .{ .x = 0, .y = 0, .w = 0, .h = 1 },
-        .color_border = .{ .color = th.line },
-        .box_shadow = depth.shadow(th.params.offset * 0.7, th.params.fade, 0.8),
         .padding = .{ .x = 14, .y = sp(9), .w = 14, .h = sp(9) },
-    });
+    }, .{ .bar = th.base });
     defer bar.deinit();
 
     {
@@ -980,7 +974,7 @@ fn header() void {
         var right = dvui.box(@src(), .{ .dir = .horizontal }, .{ .gravity_x = 1, .gravity_y = 0.5 });
         defer right.deinit();
         {
-            var pill = dvui.box(@src(), .{ .dir = .horizontal }, depth.inset(.{ .gravity_y = 0.5, .padding = .{ .x = 9, .y = 4, .w = 11, .h = 4 }, .corners = .all(100) }));
+            var pill = depth.box(@src(), .{ .dir = .horizontal }, .{ .gravity_y = 0.5, .padding = .{ .x = 9, .y = 4, .w = 11, .h = 4 }, .corners = .all(100) }, .{ .inset = th.base });
             defer pill.deinit();
             liveDot(st.paused);
             const live = if (st.paused) "paused" else print("sampling at {d:.0} Hz", .{1e9 / @as(f64, @floatFromInt(st.interval_ns))});
@@ -1010,9 +1004,7 @@ fn liveDot(paused: bool) void {
     const d = @min(r.w, r.h) * 0.62;
     const dot: dvui.Rect.Physical = .{ .x = r.x + (r.w - d) / 2 - 2 * rs.s, .y = r.y + (r.h - d) / 2, .w = d, .h = d };
     const c = if (paused) th.warn else th.accent;
-    // A soft glow under the dot, then the dot.
-    dot.insetAll(-2.5 * rs.s).fill(.round(d), .{ .color = .{ .color = c.opacity(0.22) }, .fade = 3 * rs.s });
-    depth.drawLifted(dot, rs.s, c, d / 2 / rs.s, false);
+    depth.dot(dot, rs.s, c, .glow);
 }
 
 fn statusLine() void {
@@ -1139,14 +1131,15 @@ fn connector(id: usize) void {
     defer box.deinit();
     const rs = box.data().contentRectScale();
     const r = rs.r;
-    var path: dvui.Path.Builder = .init(arena());
-    defer path.deinit();
-    const x = r.x + r.w * 0.45;
-    const y = r.y + r.h * 0.5;
-    path.addPoint(.{ .x = x, .y = r.y });
-    path.addPoint(.{ .x = x, .y = y });
-    path.addPoint(.{ .x = r.x + r.w, .y = y });
-    dvui.Path.stroke(&.{path.build()}, .{ .thickness = 1.0 * rs.s, .color = .{ .color = th.faint } });
+    if (r.empty()) return;
+    // Two one-pixel bars on whole pixels, as one mesh.
+    const t = @max(1, @round(rs.s));
+    const x = @round(r.x + r.w * 0.45);
+    const y = @round(r.y + r.h * 0.5);
+    var m: depth.Mesh = .{};
+    m.rrect(.{ .x = x, .y = r.y, .w = t, .h = y + t - r.y }, 0, .solid(th.faint), 0);
+    m.rrect(.{ .x = x + t, .y = y, .w = r.x + r.w - x - t, .h = t }, 0, .solid(th.faint), 0);
+    m.draw();
 }
 
 /// A small lit dot: the theme's success colour when a budget is met, its
@@ -1158,7 +1151,7 @@ fn statusDot(id: usize, ok: bool) void {
     const r = rs.r;
     const d = @min(r.w, r.h) * 0.55;
     const dot: dvui.Rect.Physical = .{ .x = r.x + (r.w - d) / 2, .y = r.y + (r.h - d) / 2, .w = d, .h = d };
-    depth.drawLifted(dot, rs.s, if (ok) th.ok else th.danger, d / 2 / rs.s, true);
+    depth.dot(dot, rs.s, if (ok) th.ok else th.danger, .shadow);
 }
 
 fn rowFromTotals(t: *const model.Totals) model.Row {
@@ -1198,7 +1191,7 @@ fn processTable() void {
         }
     }
     {
-        var hdr = dvui.box(@src(), .{ .dir = .horizontal }, depth.inset(.{ .expand = .horizontal, .margin = .{ .x = 0, .y = 0, .w = 0, .h = 4 }, .padding = .all(0) }));
+        var hdr = depth.box(@src(), .{ .dir = .horizontal }, .{ .expand = .horizontal, .margin = .{ .x = 0, .y = 0, .w = 0, .h = 4 }, .padding = .all(0) }, .{ .inset = th.base });
         defer hdr.deinit();
         for (cols, 0..) |c, i| cell(@src(), i, c.title, c.w, i > 0, th.dim);
     }
@@ -1251,15 +1244,14 @@ fn processTable() void {
         rowCells(0, "total", print("{d} processes", .{st.snap.totals.procs}), 0, &total, th.accent, false);
     }
     // The monitor's own row, on an accent-tinted strip.
-    var row = dvui.box(@src(), .{ .dir = .horizontal }, .{
+    var row = depth.box(@src(), .{ .dir = .horizontal }, .{
         .expand = .horizontal,
-        .background = true,
-        .color_fill = depth.vgrad(th.accent.lerp(th.layer1, 0.84), th.accent.lerp(th.layer1, 0.91)),
-        .border = .all(1),
-        .color_border = .{ .color = th.accent_dim.opacity(0.45) },
         .margin = .{ .x = 0, .y = 6, .w = 0, .h = 0 },
         .corners = .all(6),
-    });
+    }, .{ .tinted = .{
+        .face = .{ .top = th.accent.lerp(th.layer1, 0.84), .bottom = th.accent.lerp(th.layer1, 0.91) },
+        .ring = th.accent_dim.opacity(0.45),
+    } });
     defer row.deinit();
     rowCells(0, "exepert-vitals", "this monitor", 0, &st.snap.self_row, th.accent, true);
 }
@@ -1312,7 +1304,7 @@ fn explorerPanel() void {
         const value = print("{s}{d:.1} MB/min", .{ if (r >= 0) "+" else "", r });
         if (e.flagged) {
             // An alert chip: a raised, danger-tinted key.
-            var chip = dvui.box(@src(), .{ .dir = .horizontal }, depth.surface(.{ .margin = .{ .x = 0, .y = 4, .w = 0, .h = 4 + th.params.offset }, .padding = .{ .x = 10, .y = 3, .w = 12, .h = 3 } }, th.danger.lerp(th.layer1, 0.82), false));
+            var chip = depth.box(@src(), .{ .dir = .horizontal }, .{ .margin = .{ .x = 0, .y = 4, .w = 0, .h = 4 + th.params.offset }, .padding = .{ .x = 10, .y = 3, .w = 12, .h = 3 } }, .{ .raised = th.danger.lerp(th.layer1, 0.82) });
             defer chip.deinit();
             dvui.labelNoFmt(@src(), value, .{}, .{ .color_text = .{ .color = th.danger }, .font = big_mono, .padding = .all(0) });
         } else {
@@ -1604,29 +1596,29 @@ fn swatchCard(id: usize, name: []const u8, pal: *const palette.Palette, selected
     const hover_t = dvui.hoverFade(bw.data().id, bw.hovered());
     const rs = bw.data().borderRectScale();
     const s = rs.s;
-    const corners: dvui.CornerRect.Physical = .round(th.params.corner * s);
+    const radius = th.params.corner * s;
     const lift: f32 = (if (bw.pressed()) 0 else hover_t * 2) * @min(th.params.travel, 1.5);
-    var face = rs.r.offsetPoint(.{ .x = 0, .y = -lift * s });
-    if (depth.shadow(th.params.offset + lift, th.params.fade + lift * 2, 1.0)) |bs| {
-        rs.r.offsetPoint(.{ .x = 0, .y = bs.offset.y * s }).fill(corners, .{ .color = .{ .color = bs.color.opacity(bs.alpha) }, .fade = bs.fade * s });
-    }
+    const face = rs.r.offsetPoint(.{ .x = 0, .y = -lift * s });
+    // Shadow, ring, face and chips: one mesh, one draw call.
+    var m: depth.Mesh = .{};
+    m.shadow(rs.r, radius, s, th.params.offset + lift, th.params.fade + lift * 2, 1.0);
     const card_c = th.col(pal.layer1);
-    face.fill(corners, .{ .color = depth.vgrad(card_c.lerp(.white, th.params.gradient), th.col(pal.base)) });
-    if (selected) {
-        face.stroke(corners, .{ .thickness = 2 * s, .color = .{ .color = th.accent } });
-    } else {
-        face.stroke(corners, .{ .thickness = 1 * s, .color = .{ .color = th.col(pal.line_strong).opacity(0.8) } });
-    }
-    // Name, then a row of colour chips.
+    const fg: depth.Grad = .{ .top = card_c.lerp(.white, th.params.gradient), .bottom = th.col(pal.base) };
+    const ring_w: f32 = if (selected) 2 * s else s;
+    const ring_c = if (selected) th.accent else th.col(pal.line_strong).opacity(0.8);
+    m.rrect(face, radius, fg.under(ring_c, ring_c), 1);
+    m.rrect(face.insetAll(ring_w), @max(0, radius - ring_w), fg, 1);
+    // A row of colour chips under the name.
     const pad = 10 * s;
     const chips = [_]palette.Rgba{ pal.deep, pal.layer2, pal.accent, pal.gpu, pal.wake, pal.ok, pal.danger };
     const cw = 14 * s;
     const ch = 10 * s;
     for (chips, 0..) |c, k| {
         const chip: dvui.Rect.Physical = .{ .x = face.x + pad + @as(f32, @floatFromInt(k)) * (cw + 4 * s), .y = face.y + face.h - pad - ch, .w = cw, .h = ch };
-        chip.fill(.round(3 * s), .{ .color = .{ .color = th.col(c) } });
-        chip.stroke(.round(3 * s), .{ .thickness = 1 * s, .color = .{ .color = th.col(pal.line).opacity(0.9) } });
+        m.rrect(chip, 3 * s, .solid(th.col(pal.line)), 1);
+        m.rrect(chip.insetAll(s), 2 * s, .solid(th.col(c)), 1);
     }
+    m.draw();
     dvui.labelNoFmt(@src(), name, .{}, .{
         .color_text = .{ .color = th.col(pal.text) },
         .font = heading_font,
