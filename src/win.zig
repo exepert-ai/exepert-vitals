@@ -295,3 +295,15 @@ pub fn utf8ToUtf16Z(dst: []u16, src: []const u8) ?[:0]const u16 {
     dst[n] = 0;
     return dst[0..n :0];
 }
+
+extern "kernel32" fn GetModuleHandleW(name: ?[*:0]const u16) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn GetProcAddress(module: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*anyopaque;
+
+/// True when running under Wine, whose ntdll exports `wine_get_version`.
+/// Tests of the real kernel's answers skip there: Wine leaves some of them
+/// out (D3DKMTEnumAdapters2) and packs its process list without Windows'
+/// 8-byte alignment. CI on git.exepert.com runs the tests under Wine.
+pub fn underWine() bool {
+    const ntdll = GetModuleHandleW(std.unicode.utf8ToUtf16LeStringLiteral("ntdll.dll")) orelse return false;
+    return GetProcAddress(ntdll, "wine_get_version") != null;
+}

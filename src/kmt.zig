@@ -272,6 +272,7 @@ test "engine share sums nodes of one type and shows the busiest type" {
 
 test "the kernel's graphics statistics answer for this process" {
     if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+    if (W.underWine()) return error.SkipZigTest;
     // A machine without a WDDM adapter (some CI runners) has nothing to say.
     var g = Gpu.init() orelse return error.SkipZigTest;
     defer g.deinit(std.testing.allocator);

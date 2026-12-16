@@ -728,6 +728,7 @@ test "a target is a pid when it is a number, else an image name" {
 
 test "the sampler finds its own process and fills the system" {
     if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+    if (win.underWine()) return error.SkipZigTest;
     var s = try Sampler.init(std.testing.allocator, .{ .gpu = false });
     defer s.deinit();
     s.setTarget(.{ .pid = win.GetCurrentProcessId() });
