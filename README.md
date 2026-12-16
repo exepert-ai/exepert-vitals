@@ -65,7 +65,7 @@ Download `exepert-vitals-vX.Y.Z-windows-x86_64.zip` from
 1. Check it against `SHA256SUMS`:
 
    ```powershell
-   (Get-FileHash .\exepert-vitals-v0.1.0-windows-x86_64.zip -Algorithm SHA256).Hash
+   (Get-FileHash .\exepert-vitals-v0.1.1-windows-x86_64.zip -Algorithm SHA256).Hash
    ```
 
 2. Unzip it anywhere and run `exepert-vitals.exe`.
@@ -146,7 +146,7 @@ python scripts/validate-report.py report.json
 
 ## Budgets, measured
 
-The monitor holds itself to these budgets. The figures below are for v0.1.0
+The monitor holds itself to these budgets. The figures below are for v0.1.1
 (ReleaseSmall). They were measured on the author's PC:
 
 - Windows 11 26H2, 32 logical processors, 128 GB RAM, GeForce RTX 3060;
@@ -158,7 +158,7 @@ window over 30–60 s.
 
 | Budget | Target | Measured |
 |---|---|---|
-| exe size | under 2 MB | **1,935,872 bytes** (1.85 MiB) |
+| exe size | under 2 MB | **1,938,944 bytes** (1.85 MiB, baseline x86-64) |
 | idle private memory, no target | under 15 MB | **11.8 MB** commit, **9.1 MB** private working set (p50) |
 | idle private memory, watching EXEPERT (40 processes), GPU counters off | under 15 MB | **12.3 MB** commit, **9.7 MB** private working set (p50) |
 | idle private memory, watching EXEPERT, GPU counters on | under 15 MB | **not met: 17.3 MB** commit (p95 18.3), 14.5 MB private working set (p95 15.2). PDH alone costs about 4.5 MB once loaded. |

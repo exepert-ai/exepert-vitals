@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 (2026-12-16)
+
+- Fix: the 0.1.0 release exe was built for the CI runner's CPU and stopped with an illegal instruction on other machines. Builds now default to baseline x86-64 Windows.
+
 ## 0.1.0 (2026-12-16)
 
 First release.

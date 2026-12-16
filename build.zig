@@ -1,9 +1,13 @@
 const std = @import("std");
 
-const version = "0.1.0";
+const version = "0.1.1";
 
 pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
+    // A portable exe by default: baseline x86-64 Windows, not the build
+    // machine's CPU (a CI runner's CPU features crash other machines).
+    const target = b.standardTargetOptions(.{
+        .default_target = .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu },
+    });
     const optimize = b.standardOptimizeOption(.{});
     const strip = b.option(bool, "strip", "Strip debug info (default: on for ReleaseSmall)");
 
