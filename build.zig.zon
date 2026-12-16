@@ -1,0 +1,20 @@
+.{
+    .name = .exepert_vitals,
+    .version = "0.1.0",
+    .fingerprint = 0x87a835c33c7e2698,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .dvui = .{
+            .url = "git+https://github.com/david-vanderson/dvui#9b3b721599987afaf1581daf61f66afdc90f4ad4",
+            .hash = "dvui-0.6.0-dev-AQFJmR85BAGO2fOE_uN3PVCwCIQAL7UULn_Ldel2x7FG",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "res",
+        "LICENSE",
+        "README.md",
+    },
+}

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/exepert-ai/exepert-vitals/blob/main/docs/snapshot.schema.json",
+  "title": "exepert-vitals snapshot",
+  "description": "One sample of an app's process tree (exepert-vitals once --json). Rates are over the interval between two samples.",
+  "type": "object",
+  "required": ["schema", "tool", "target", "unix_ms", "interval_ms", "tree", "processes", "system", "explorer", "monitor", "frames", "drives", "top_private"],
+  "properties": {
+    "schema": { "const": "exepert-vitals/snapshot/1" },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": { "name": { "const": "exepert-vitals" }, "version": { "type": "string" } }
+    },
+    "target": {
+      "type": "object",
+      "required": ["query", "found"],
+      "properties": { "query": { "type": "string" }, "found": { "type": "boolean" } }
+    },
+    "unix_ms": { "type": "integer" },
+    "interval_ms": { "type": "integer", "minimum": 0 },
+    "tree": {
+      "type": "object",
+      "required": ["procs", "cpu_pct", "private_ws_bytes", "ws_bytes", "commit_bytes", "threads", "handles", "page_faults_per_s", "io_read_bytes_per_s", "io_write_bytes_per_s", "wakeups_per_s", "gpu_dedicated_bytes", "gpu_shared_bytes", "gpu_pct"],
+      "additionalProperties": { "type": ["number", "null"] }
+    },
+    "processes": { "type": "array", "items": { "$ref": "#/$defs/process" } },
+    "system": {
+      "type": "object",
+      "required": ["logical_cpus", "commit_bytes", "commit_limit_bytes", "pagefile_bytes", "pagefile_in_use_bytes", "phys_total_bytes", "phys_available_bytes"],
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "explorer": {
+      "type": "object",
+      "required": ["pid", "commit_bytes", "leak_mb_per_min", "threshold_mb_per_min", "flagged"],
+      "properties": {
+        "pid": { "type": "integer" },
+        "commit_bytes": { "type": "integer" },
+        "leak_mb_per_min": { "type": ["number", "null"] },
+        "threshold_mb_per_min": { "type": "number" },
+        "flagged": { "type": "boolean" }
+      }
+    },
+    "monitor": { "$ref": "#/$defs/process" },
+    "frames": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["ui_thread_pct", "windows"],
+          "properties": {
+            "ui_thread_pct": { "type": ["number", "null"] },
+            "windows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["label", "draws_per_s", "mean_ms", "p95_ms", "max_ms", "gap_ms"],
+                "properties": {
+                  "label": { "type": "string" },
+                  "draws_per_s": { "type": "number" },
+                  "mean_ms": { "type": "number" },
+                  "p95_ms": { "type": "number" },
+                  "max_ms": { "type": "number" },
+                  "gap_ms": { "type": ["number", "null"] }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drives": { "type": "array" },
+    "top_private": { "type": "array", "maxItems": 10 }
+  },
+  "$defs": {
+    "process": {
+      "type": "object",
+      "required": ["pid", "name", "cpu_pct", "private_ws_bytes", "ws_bytes", "commit_bytes", "threads", "handles", "page_faults", "page_faults_per_s", "io_read_bytes_per_s", "io_write_bytes_per_s", "io_read_bytes", "io_write_bytes", "wakeups_per_s", "gpu_dedicated_bytes", "gpu_shared_bytes", "gpu_pct", "memory_source"],
+      "properties": {
+        "pid": { "type": "integer" },
+        "parent": { "type": "integer" },
+        "depth": { "type": "integer", "minimum": 0 },
+        "kind": { "type": "string" },
+        "name": { "type": "string" },
+        "cpu_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "private_ws_bytes": { "type": "integer", "minimum": 0 },
+        "ws_bytes": { "type": "integer", "minimum": 0 },
+        "commit_bytes": { "type": "integer", "minimum": 0 },
+        "threads": { "type": "integer", "minimum": 0 },
+        "handles": { "type": "integer", "minimum": 0 },
+        "page_faults": { "type": "integer", "minimum": 0 },
+        "page_faults_per_s": { "type": "number", "minimum": 0 },
+        "io_read_bytes_per_s": { "type": "number", "minimum": 0 },
+        "io_write_bytes_per_s": { "type": "number", "minimum": 0 },
+        "io_read_bytes": { "type": "integer", "minimum": 0 },
+        "io_write_bytes": { "type": "integer", "minimum": 0 },
+        "wakeups_per_s": { "type": "number", "minimum": 0 },
+        "gpu_dedicated_bytes": { "type": ["integer", "null"] },
+        "gpu_shared_bytes": { "type": ["integer", "null"] },
+        "gpu_pct": { "type": ["number", "null"] },
+        "memory_source": { "enum": ["K32GetProcessMemoryInfo", "SystemProcessInformation"] }
+      }
+    }
+  }
+}

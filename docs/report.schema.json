@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/exepert-ai/exepert-vitals/blob/main/docs/report.schema.json",
+  "title": "exepert-vitals report",
+  "description": "A recording of an app's process tree (exepert-vitals record, or Export JSON in the window): a summary with p50/p95/max per metric, then the time series.",
+  "type": "object",
+  "required": ["schema", "tool", "mode", "target", "samples", "interval_ms", "units", "summary", "series", "drives", "top_private", "notes"],
+  "properties": {
+    "schema": { "const": "exepert-vitals/report/1" },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": { "name": { "const": "exepert-vitals" }, "version": { "type": "string" } }
+    },
+    "mode": { "enum": ["record", "export"] },
+    "target": {
+      "type": "object",
+      "required": ["query", "found"],
+      "properties": { "query": { "type": "string" }, "found": { "type": "boolean" } }
+    },
+    "samples": { "type": "integer", "minimum": 0 },
+    "interval_ms": { "type": "integer", "minimum": 1 },
+    "started_unix_ms": { "type": "integer" },
+    "ended_unix_ms": { "type": "integer" },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "units": { "type": "object", "additionalProperties": { "type": "string" } },
+    "summary": {
+      "type": "object",
+      "required": ["tree", "processes", "system", "explorer", "monitor", "frames", "budgets"],
+      "properties": {
+        "tree": { "$ref": "#/$defs/metricSummaries" },
+        "processes": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              { "$ref": "#/$defs/metricSummaries" },
+              {
+                "type": "object",
+                "required": ["pid", "parent", "name", "kind", "depth", "samples"],
+                "properties": {
+                  "pid": { "type": "integer" },
+                  "parent": { "type": "integer" },
+                  "name": { "type": "string" },
+                  "kind": { "type": "string" },
+                  "depth": { "type": "integer", "minimum": 0 },
+                  "samples": { "type": "integer", "minimum": 0 }
+                }
+              }
+            ]
+          }
+        },
+        "system": { "$ref": "#/$defs/metricSummaries" },
+        "explorer": {
+          "type": "object",
+          "required": ["pid", "commit_bytes", "leak_mb_per_min", "threshold_mb_per_min", "flagged"],
+          "properties": {
+            "pid": { "type": "integer" },
+            "commit_bytes": { "$ref": "#/$defs/summary" },
+            "leak_mb_per_min": { "type": ["number", "null"] },
+            "threshold_mb_per_min": { "type": "number" },
+            "flagged": { "type": "boolean" }
+          }
+        },
+        "monitor": { "$ref": "#/$defs/metricSummaries" },
+        "frames": {
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/metricSummaries" }]
+        },
+        "budgets": {
+          "type": "object",
+          "required": ["exe_bytes", "exe_budget_bytes", "idle_private_budget_bytes", "interval_budget_ms"],
+          "additionalProperties": { "type": "integer" }
+        }
+      }
+    },
+    "series": {
+      "type": "object",
+      "required": ["t_ms", "tree", "processes", "system", "explorer_commit_bytes", "monitor"],
+      "properties": {
+        "t_ms": { "type": "array", "items": { "type": "integer" } },
+        "tree": { "$ref": "#/$defs/seriesSet" },
+        "processes": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              { "$ref": "#/$defs/seriesSet" },
+              {
+                "type": "object",
+                "required": ["pid", "name"],
+                "properties": { "pid": { "type": "integer" }, "name": { "type": "string" } }
+              }
+            ]
+          }
+        },
+        "system": { "$ref": "#/$defs/seriesSet" },
+        "explorer_commit_bytes": { "$ref": "#/$defs/numbers" },
+        "monitor": { "$ref": "#/$defs/seriesSet" },
+        "frames": { "$ref": "#/$defs/seriesSet" }
+      }
+    },
+    "drives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["drive", "free_bytes", "total_bytes"],
+        "properties": {
+          "drive": { "type": "string", "pattern": "^[A-Z]:$" },
+          "free_bytes": { "type": "integer", "minimum": 0 },
+          "total_bytes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "top_private": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "required": ["pid", "name", "commit_bytes"],
+        "properties": {
+          "pid": { "type": "integer" },
+          "name": { "type": "string" },
+          "commit_bytes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "summary": {
+      "type": "object",
+      "required": ["n"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 0 },
+        "p50": { "type": "number" },
+        "p95": { "type": "number" },
+        "max": { "type": "number" },
+        "min": { "type": "number" },
+        "mean": { "type": "number" },
+        "last": { "type": "number" }
+      },
+      "if": { "properties": { "n": { "minimum": 1 } } },
+      "then": { "required": ["p50", "p95", "max", "min", "mean", "last"] },
+      "additionalProperties": false
+    },
+    "metricSummaries": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          { "$ref": "#/$defs/summary" },
+          { "type": ["integer", "string"] }
+        ]
+      }
+    },
+    "numbers": { "type": "array", "items": { "type": ["number", "null"] } },
+    "seriesSet": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          { "$ref": "#/$defs/numbers" },
+          { "type": ["integer", "string"] }
+        ]
+      }
+    }
+  }
+}

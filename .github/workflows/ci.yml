@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: 0.17.1
+  # sha256 of zig-x86_64-windows-0.17.1.zip, from ziglang.org/download/index.json
+  ZIG_SHA256: b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e
+
+jobs:
+  build:
+    name: Build and test (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install Zig
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "zig.zip"
+          Invoke-WebRequest "https://ziglang.org/download/$env:ZIG_VERSION/zig-x86_64-windows-$env:ZIG_VERSION.zip" -OutFile $zip
+          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $env:ZIG_SHA256) { throw "Zig download checksum mismatch: $got" }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          "$env:RUNNER_TEMP\zig-x86_64-windows-$env:ZIG_VERSION" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "ZIG_GLOBAL_CACHE_DIR=$env:RUNNER_TEMP\zig-cache" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Format
+        run: zig fmt --check build.zig src
+
+      - name: Unit tests
+        run: zig build test --summary all
+
+      - name: Debug build
+        run: zig build
+
+      - name: ReleaseSmall build
+        run: zig build -Doptimize=ReleaseSmall --prefix dist
+
+      - name: Exe size budget (under 2 MiB)
+        shell: pwsh
+        run: |
+          $size = (Get-Item dist/bin/exepert-vitals.exe).Length
+          "exepert-vitals.exe: $size bytes"
+          if ($size -ge 2MB) { throw "exe is $size bytes, over the 2 MiB budget" }
+
+      - name: CLI smoke test and JSON schema check
+        shell: pwsh
+        run: |
+          $exe = "dist/bin/exepert-vitals.exe"
+          & $exe --version
+          & $exe once --pid $PID --json | Out-File -Encoding utf8 snapshot.json
+          if ($LASTEXITCODE -ne 0) { throw "once exited with $LASTEXITCODE" }
+          & $exe record --pid $PID --seconds 3 --out report.json
+          if ($LASTEXITCODE -ne 0) { throw "record exited with $LASTEXITCODE" }
+          & $exe once --name no-such-app-here --json --no-gpu | Out-Null
+          if ($LASTEXITCODE -ne 3) { throw "a missing target should exit 3, got $LASTEXITCODE" }
+          python -m pip install --quiet jsonschema
+          python scripts/validate-report.py snapshot.json report.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exepert-vitals-windows-x86_64
+          path: |
+            dist/bin/exepert-vitals.exe
+            LICENSE
+            THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
