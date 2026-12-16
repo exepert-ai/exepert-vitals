@@ -1,0 +1,90 @@
+name: CI (Forgejo)
+
+# The same checks as .github/workflows/ci.yml, on the owner's Forgejo at
+# git.exepert.com. GitHub is the main home: the server mirrors this
+# repository every minute and runs this workflow on each pushed branch and
+# tag. Its runner is Linux, so Zig cross-compiles the Windows exe, and the
+# unit tests and the command-line smoke test run under Wine.
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: 0.17.1
+  # sha256 of zig-x86_64-linux-0.17.1.tar.xz, from ziglang.org/download/index.json
+  ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+  WINEDEBUG: -all
+  # No Mono or Gecko install prompts when Wine makes its prefix.
+  WINEDLLOVERRIDES: mscoree=d;mshtml=d
+
+jobs:
+  build:
+    name: Build and test (Linux, cross-compiled, Wine)
+    runs-on: forgejo-vps
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Zig
+        run: |
+          set -eu
+          dir="${RUNNER_TEMP:-/tmp}"
+          curl -fsSL -o "$dir/zig.tar.xz" "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          echo "$ZIG_SHA256  $dir/zig.tar.xz" | sha256sum -c -
+          tar -xf "$dir/zig.tar.xz" -C "$dir"
+          echo "$dir/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+
+      - name: Install Wine and jsonschema
+        run: |
+          set -eu
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends wine wine64 python3-jsonschema > /dev/null
+          wine --version
+
+      - name: zig fmt
+        run: zig fmt --check build.zig src
+
+      - name: Unit tests (Windows build, under Wine)
+        run: zig build test -fwine --summary all
+
+      - name: Debug build
+        run: zig build
+
+      - name: ReleaseSmall build
+        run: zig build -Doptimize=ReleaseSmall --prefix dist
+
+      - name: Exe size budget (under 2 MiB)
+        run: |
+          size=$(stat -c %s dist/bin/exepert-vitals.exe)
+          echo "exepert-vitals.exe: $size bytes"
+          sha256sum dist/bin/exepert-vitals.exe
+          test "$size" -lt 2097152 || { echo "exe is $size bytes, over the 2 MiB budget"; exit 1; }
+
+      - name: CLI smoke test and JSON schema check (under Wine)
+        run: |
+          set -eu
+          exe=dist/bin/exepert-vitals.exe
+          wine "$exe" --version
+          # Wine's own services.exe is a Windows process to watch.
+          code=0; wine "$exe" once --name services.exe --json --no-gpu > snapshot.json || code=$?
+          test $code -eq 0 || { echo "once exited with $code"; exit 1; }
+          code=0; wine "$exe" record --name services.exe --seconds 3 --no-gpu --out report.json || code=$?
+          test $code -eq 0 || { echo "record exited with $code"; exit 1; }
+          code=0; wine "$exe" once --name no-such-app-here --json --no-gpu > /dev/null || code=$?
+          test $code -eq 3 || { echo "a missing target should exit 3, got $code"; exit 1; }
+          python3 scripts/validate-report.py snapshot.json report.json
+
+      - uses: actions/upload-artifact@v3
+        with:
+          name: exepert-vitals-windows-x86_64
+          path: |
+            dist/bin/exepert-vitals.exe
+            LICENSE
+            THIRD_PARTY_NOTICES.md
+          if-no-files-found: error

@@ -157,6 +157,43 @@ pub fn env(gpa: std.mem.Allocator, name: []const u8) ?[]u8 {
     return out[0..W.utf16ToUtf8(out, v16[0..len]).len];
 }
 
+extern "kernel32" fn MoveFileExW(from: [*:0]const u16, to: [*:0]const u16, flags: u32) callconv(.winapi) W.BOOL;
+const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+
+/// A whole file, up to `max` bytes, or null when it is missing, larger or
+/// unreadable.
+pub fn readFileAlloc(gpa: std.mem.Allocator, path: []const u8, max: usize) ?[]u8 {
+    var p16: [1024]u16 = undefined;
+    const z = W.utf8ToUtf16Z(&p16, path) orelse return null;
+    const h = W.CreateFileW(z, W.GENERIC_READ, W.FILE_SHARE_READ | W.FILE_SHARE_WRITE, null, W.OPEN_EXISTING, W.FILE_ATTRIBUTE_NORMAL, null);
+    if (h == W.INVALID_HANDLE_VALUE or h == 0) return null;
+    const handle: W.HANDLE = @ptrFromInt(h);
+    defer _ = W.CloseHandle(handle);
+    var size: i64 = 0;
+    if (W.GetFileSizeEx(handle, &size) == 0 or size < 0 or @as(u64, @intCast(size)) > max) return null;
+    const out = gpa.alloc(u8, @intCast(size)) catch return null;
+    var done: usize = 0;
+    while (done < out.len) {
+        var n: u32 = 0;
+        if (W.ReadFile(handle, out.ptr + done, @intCast(@min(out.len - done, 1 << 30)), &n, null) == 0 or n == 0) {
+            gpa.free(out);
+            return null;
+        }
+        done += n;
+    }
+    return out;
+}
+
+/// Move `from` over `to` in one step (a written temp file becomes the real one).
+pub fn replaceFile(from: []const u8, to: []const u8) bool {
+    var from16: [1024]u16 = undefined;
+    var t16: [1024]u16 = undefined;
+    const fz = W.utf8ToUtf16Z(&from16, from) orelse return false;
+    const tz = W.utf8ToUtf16Z(&t16, to) orelse return false;
+    return MoveFileExW(fz, tz, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+
 test "the small Io tells time and sleeps" {
     const i = io();
     const a = std.Io.Clock.awake.now(i);

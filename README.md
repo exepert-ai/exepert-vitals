@@ -6,10 +6,11 @@ process tree, written in [Zig](https://ziglang.org) with
 make [EXEPERT Desktop](https://exepert.com) light: point it at an app, watch
 the tree, and export one JSON report to hand to an agent.
 
-![exepert-vitals watching EXEPERT Desktop: 40 processes, WebView2 helpers folded](docs/media/window.png)
+![exepert-vitals watching EXEPERT Desktop in the EXEPERT theme, Tactile depth](docs/media/window.png)
 
-*Watching EXEPERT Desktop (Stable) on the author's PC: the app and its 39
-WebView2 processes, 33 renderers folded into one row.*
+*Watching EXEPERT Desktop (Stable) on the author's PC, in the EXEPERT theme
+with Tactile depth: the app and its WebView2 processes, 36 renderers folded
+into one row.*
 
 ## What it shows
 
@@ -69,6 +70,65 @@ fixed.
 **Its own row.** The monitor measures itself the same way, next to the
 budgets below.
 
+## Themes, depth and Settings
+
+The look follows [OpenCode](https://github.com/anomalyco/opencode-rune)'s
+desktop app (on [Rune](https://github.com/anomalyco/rune)): surfaces in
+layers that get lighter as they rise, cards raised with a lit top edge and a
+drop shadow, wells pressed in, and buttons that work like keys.
+
+![Four of the 34 themes: Tokyo Night light, Catppuccin, Gruvbox and Nord light](docs/media/themes.png)
+
+**34 themes**, each in a dark and a light mode:
+
+- **EXEPERT**, lime on near-black (the default);
+- **OpenCode Desktop**, from its v2 colour tokens;
+- the **32 themes of OpenCode's terminal UI**: Aura, Ayu, Carbonfox, three
+  Catppuccins, Cobalt2, Cursor, Dracula, Everforest, Flexoki, GitHub,
+  Gruvbox, Kanagawa, Material, Matrix, Mercury, Monokai, Night Owl, Nord,
+  One Dark, OpenCode, Orng, Osaka Jade, Palenight, Rosé Pine, Solarized,
+  Synthwave '84, Tokyo Night, Vercel, Vesper and Zenburn.
+
+The 32 come from OpenCode's theme files (MIT) through
+`tools/gen-themes.mjs`, pinned to one commit. Every palette is checked when
+the tests run:
+
+- text has a contrast of at least 4.5:1, muted text 3.2:1, and the accent
+  and chart colours 3:1, on the cards and on the canvas; colours that fall
+  short are lifted;
+- the layers rise in brightness;
+- the GPU and wake-up chart colours are kept apart from the accent.
+
+![The three depth levels: Tactile, Soft and Flat](docs/media/depth.png)
+
+**Three depth levels:**
+
+| Level | What it does |
+|---|---|
+| **Tactile** (the default) | deeper bevels and shadows; keys sink 2 px when pressed |
+| **Soft** | OpenCode's own values: a 1 px sink, subtle edges and shadows |
+| **Flat** | no gradients, bevels or shadows |
+
+Depth has a memory cost: Flat uses about 2 MB less than Tactile (see
+[Budgets, measured](#budgets-measured)).
+
+**Settings** open from the gear or with **Ctrl+,** (Escape closes them).
+Every change applies at once.
+
+![The Settings window: Appearance, with the theme gallery](docs/media/settings.png)
+
+| Section | Settings |
+|---|---|
+| Appearance | theme (a gallery, each card drawn in its own theme, with search); Dark, Light or Follow Windows; depth; density (comfortable or compact); text size, 90–130%; reduce motion |
+| Sampling | interval: 0.5, 1, 2 or 5 s; GPU statistics; renderer, WARP or hardware (applies at the next start); folding of same-kind helpers |
+| Alerts | the Explorer leak threshold: 2, 5, 10 or 20 MB/min |
+| Window | always on top; remember position and size |
+| About | version, theme source, the settings file; reset to defaults |
+
+Settings are saved to `%APPDATA%\exepert-vitals\settings.json` half a second
+after the last change. Follow Windows reads `AppsUseLightTheme` from the
+registry, and follows it when it changes.
+
 ## Install
 
 Download `exepert-vitals-vX.Y.Z-windows-x86_64.zip` from
@@ -77,13 +137,14 @@ Download `exepert-vitals-vX.Y.Z-windows-x86_64.zip` from
 1. Check it against `SHA256SUMS`:
 
    ```powershell
-   (Get-FileHash .\exepert-vitals-v0.1.2-windows-x86_64.zip -Algorithm SHA256).Hash
+   (Get-FileHash .\exepert-vitals-v0.2.0-windows-x86_64.zip -Algorithm SHA256).Hash
    ```
 
 2. Unzip it anywhere and run `exepert-vitals.exe`.
 
-It is one portable exe, with no installer and no settings file. The exe is
-not code-signed yet, so SmartScreen may ask once. It runs on Windows 10 and 11, x64.
+It is one portable exe, with no installer. Its settings are kept in
+`%APPDATA%\exepert-vitals\settings.json`. The exe is not code-signed yet, so
+SmartScreen may ask once. It runs on Windows 10 and 11, x64.
 
 ## Use it
 
@@ -122,6 +183,9 @@ Other options:
 - `--interval-ms <n>`: change the sampling interval.
 - `--renderer warp|hardware`: choose how the window is drawn.
 
+`--no-gpu`, `--interval-ms` and `--renderer` win over the saved settings for
+the run they are given on, and are not saved.
+
 The exit code is 3 when the target is not running, and the JSON is still
 written.
 
@@ -158,29 +222,39 @@ python scripts/validate-report.py report.json
 
 ## Budgets, measured
 
-The monitor holds itself to these budgets. The figures below are for v0.1.2
-(ReleaseSmall). They were measured on the author's PC:
+The monitor holds itself to these budgets. The figures below are for v0.2.0
+(ReleaseSmall), at the default Tactile depth unless a row says otherwise.
+They were measured on the author's PC:
 
 - Windows 11 26H2, 32 logical processors, 128 GB RAM, GeForce RTX 3060;
-- 614 processes and about 17,500 threads running;
-- EXEPERT Desktop Stable running with 40 processes.
+- about 610 processes and 17,000 threads running;
+- EXEPERT Desktop Stable running with 43 processes.
 
 A second `exepert-vitals record --pid <monitor>` instance measured the
-window over 2 minutes, after a 2-minute warm-up (WARP's memory settles only
-after about a minute).
+window over 2 to 4 minutes, after a 2-minute warm-up (WARP's memory settles
+only after about a minute).
 
 | Budget | Target | Measured |
 |---|---|---|
-| exe size | under 2 MB | **1,936,896 bytes** (1.85 MiB, baseline x86-64) |
-| idle private memory, no target | under 15 MB | 19.3 MB commit, **13.5 MB** private working set (p50) |
-| idle private memory, watching EXEPERT (40 processes), GPU statistics on | under 15 MB | 20.2 MB commit, 15.9 MB private working set (p50) |
-| sampling | 1 Hz | every 0.99–1.00 s; a sample takes 15–20 ms here |
+| exe size | under 2 MB | **2,028,544 bytes** (1.93 MiB, baseline x86-64) |
+| idle private memory, no target, Flat depth | under 15 MB | 19.1 MB commit, **14.8 MB** private working set (p50) |
+| idle private memory, no target, Tactile depth | under 15 MB | 21.2 MB commit, 17.1 MB private working set (p50) |
+| idle private memory, watching EXEPERT (43 processes), GPU statistics on, Tactile | under 15 MB | 23.4 MB commit, 19.5 MB private working set (p50) |
+| sampling | 1 Hz | every 0.99–1.00 s; a sample takes 11–20 ms here |
 | wake-ups while minimised | 0 | **0/s** (p50, p95 and max over 60 s, 0% CPU) |
-| redraw only on change | yes | one frame per sample, plus input and hover animations; none while minimised |
+| redraw only on change | yes | one frame per sample, plus input and hover and press animations; none while minimised |
 
-Task Manager's Memory column is the private working set: it is under 15 MB
-with no target and just over it while watching EXEPERT. The commit is over
-15 MB in steady state, so **the idle-memory budget is not met there**.
+**Depth costs memory.** Shadows, bevels and the skirts of keys are extra
+draw calls, and WARP keeps pools of the buffers they use. With no target,
+v0.1.2 (no depth) measured 19.3 MB commit and 13.5 MB private working set:
+
+- **Flat** costs about what v0.1.2 did, and is the level that meets the
+  idle-memory budget on Task Manager's Memory column (the private working
+  set);
+- **Tactile** adds about 2 MB of commit and 3.6 MB of private working set.
+
+The commit is over 15 MB in steady state at every level, so **the
+idle-memory budget is not met there**, as in v0.1.2.
 
 - **First minute.** Commit is 12–13 MB.
 - **After about a minute.** Direct3D's software rasteriser (WARP) grows its
@@ -261,11 +335,17 @@ a `v*` tag publishes a release with the zip and `SHA256SUMS`.
 | `src/tree.zig` | process-tree grouping and labelling (pure, tested) |
 | `src/stats.zig` | rates, wake-ups, percentiles, leak slope (pure, tested) |
 | `src/report.zig`, `src/history.zig` | the JSON exports (tested by parsing their output) |
-| `src/gui.zig`, `src/theme.zig` | the window |
+| `src/gui.zig` | the window and the Settings window |
+| `src/depth.zig` | raised, floating and pressed-in surfaces; keys, switches, segmented choices |
+| `src/palette.zig`, `src/themes_gen.zig` | palettes, contrast checks, depth levels (pure, tested); the generated OpenCode themes |
+| `src/theme.zig` | the active palette as dvui colours and a dvui theme |
+| `src/settings.zig` | `settings.json`: defaults, parsing, clamping, saving (tested) |
+| `tools/gen-themes.mjs` | writes `src/themes_gen.zig` from OpenCode's theme files |
 | `src/cli.zig`, `src/threads.zig` | the command line |
 | `src/sys.zig` | the small `std.Io` and Win32 writers |
 
 ## License
 
 MIT, see [LICENSE](LICENSE). The exe embeds MIT, public-domain and
-font-licensed code; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+font-licensed code, and theme colours from OpenCode (MIT); see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

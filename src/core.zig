@@ -17,6 +17,8 @@ pub const fmt = @import("fmt.zig");
 pub const cli = @import("cli.zig");
 pub const sys = @import("sys.zig");
 pub const threads = @import("threads.zig");
+pub const palette = @import("palette.zig");
+pub const settings = @import("settings.zig");
 
 pub const version = @import("build_options").version;
 
@@ -49,4 +51,6 @@ test {
     _ = cli;
     _ = sys;
     _ = threads;
+    _ = palette;
+    _ = settings;
 }

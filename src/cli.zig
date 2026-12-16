@@ -55,6 +55,11 @@ pub const Args = struct {
     seconds: u32 = 0,
     out: ?[]const u8 = null,
     renderer: Renderer = .warp,
+    /// Which of these were given on the command line: the window's saved
+    /// settings give the rest.
+    interval_set: bool = false,
+    gpu_set: bool = false,
+    renderer_set: bool = false,
 };
 
 pub const ParseError = error{ BadArgs, OutOfMemory };
@@ -120,6 +125,7 @@ pub fn parse(argv: []const []const u8, why: *[]const u8) ParseError!Args {
                 why.* = "--interval-ms must be at least 100";
                 return error.BadArgs;
             }
+            a.interval_set = true;
         } else if (std.mem.eql(u8, arg, "--frame-trace")) {
             a.frame_trace = try Value.next(argv, &i, why, "--frame-trace needs a file");
         } else if (std.mem.eql(u8, arg, "--renderer")) {
@@ -128,8 +134,10 @@ pub fn parse(argv: []const []const u8, why: *[]const u8) ParseError!Args {
                 why.* = "--renderer needs warp or hardware";
                 return error.BadArgs;
             };
+            a.renderer_set = true;
         } else if (std.mem.eql(u8, arg, "--no-gpu")) {
             a.gpu = false;
+            a.gpu_set = true;
         } else if (std.mem.eql(u8, arg, "--json")) {
             a.json = true;
         } else if (std.mem.eql(u8, arg, "--seconds")) {

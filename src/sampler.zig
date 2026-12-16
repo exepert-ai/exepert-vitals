@@ -110,6 +110,8 @@ pub const Sampler = struct {
     gpu_enabled: bool,
     gpu_unavailable: bool = false,
     explorer: ExplorerWatch = .{},
+    /// Explorer's private bytes growing faster than this is flagged.
+    leak_threshold_mb_per_min: f64 = model.leak_threshold_mb_per_min,
     drives_at_ns: u64 = 0,
     drives: [26]model.Drive = undefined,
     drive_count: u8 = 0,
@@ -527,7 +529,7 @@ pub const Sampler = struct {
         if (self.explorer.slope()) |s| {
             snap.explorer.mb_per_min = s.mb_per_min;
             snap.explorer.window_s = s.window_s;
-            snap.explorer.flagged = s.mb_per_min > model.leak_threshold_mb_per_min;
+            snap.explorer.flagged = s.mb_per_min > self.leak_threshold_mb_per_min;
         }
     }
 

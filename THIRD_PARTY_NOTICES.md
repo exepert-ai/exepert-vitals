@@ -13,6 +13,13 @@ notices follow. exepert-vitals itself is MIT licensed (see `LICENSE`).
 | Bitstream Vera fonts | the UI's fonts, embedded by dvui | Bitstream Vera Fonts license |
 | [Zig](https://ziglang.org) standard library and compiler-rt | runtime | MIT |
 | [mingw-w64](https://www.mingw-w64.org) runtime (start-up code shipped with Zig) | runtime | ZPL 2.1 |
+| [OpenCode](https://github.com/anomalyco/opencode) theme files (`packages/tui/src/theme/assets/*.json`, commit `4f98dcbcbf528b9f086e7aedbf28f7aa11b40488`) | the colours of 32 themes, converted into `src/themes_gen.zig` by `tools/gen-themes.mjs` | MIT |
+| [Rune](https://github.com/anomalyco/rune) and [OpenCode (Rune)](https://github.com/anomalyco/opencode-rune) | OpenCode Desktop's v2 surface, text and elevation values (the "OpenCode Desktop" theme and the Soft depth level) | MIT |
+
+The 32 OpenCode themes carry the names of the colour schemes they follow
+(Catppuccin, Dracula, Gruvbox, Kanagawa, Nord, Rosé Pine, Solarized, Tokyo
+Night and others). Those names belong to their projects; the colour values
+come from OpenCode's files, under OpenCode's license below.
 
 ## MIT License
 
@@ -24,6 +31,8 @@ copyright notices:
 - svg2tvg: Copyright 2025 nat3 <https://github.com/nat3Github>
 - stb_truetype, stb_image: Copyright (c) 2017 Sean Barrett
 - Zig: Copyright (c) Zig contributors
+- OpenCode theme files: Copyright (c) 2025 opencode
+- Rune, OpenCode (Rune): Copyright (c) 2026 Anomaly
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy

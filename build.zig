@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const version = "0.1.2";
+const version = "0.2.0";
 
 pub fn build(b: *std.Build) void {
     // A portable exe by default: baseline x86-64 Windows, not the build
@@ -50,6 +50,8 @@ pub fn build(b: *std.Build) void {
     exe_mod.addImport("dvui", dvui_dep.module("dvui_dx11"));
     exe_mod.addImport("backend", dvui_dep.module("dx11"));
     exe_mod.addWin32ResourceFile(.{ .file = b.path("res/app.rc") });
+    // RegGetValueW: Windows' own light/dark choice for "Follow Windows".
+    exe_mod.linkSystemLibrary("advapi32", .{});
 
     const exe = b.addExecutable(.{
         .name = "exepert-vitals",
