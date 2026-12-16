@@ -1,0 +1,4 @@
+# Keep LF on every checkout (Windows runners default to CRLF, which zig fmt rejects).
+* text=auto eol=lf
+*.png binary
+*.ico binary
