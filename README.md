@@ -31,7 +31,19 @@ For every process in the tree:
 | Private working set, working set, commit (`PrivateUsage`) | `K32GetProcessMemoryInfo` with `PROCESS_MEMORY_COUNTERS_EX2` |
 | Threads, handles, page faults/s, I/O read/write bytes/s | `SystemProcessInformation` |
 | Wake-ups/s | the change in all its threads' context switches, thread by thread |
-| GPU dedicated and shared memory, GPU engine % | PDH `\GPU Process Memory(*)` and `\GPU Engine(*)\Utilization Percentage`, kept for the `pid_N` instances of the tree |
+| GPU dedicated and shared memory, GPU engine % | the kernel's graphics statistics (`D3DKMTQueryStatistics`): bytes the process committed in local and aperture segments, and running time per engine node, summed per engine type with the busiest type shown |
+
+**GPU numbers and PDH.** The engine % and shared memory match PDH's
+`\GPU Engine` and `\GPU Process Memory` counters within a point or two.
+
+Dedicated memory is what the process itself committed in video memory, the
+same figure DXGI reports as its local-memory usage. PDH's `Dedicated Usage`
+also counts allocations the process has opened from other processes, so it
+reads higher for a compositor. For EXEPERT Desktop's WebView2 GPU process
+this was 170 MB here against 526 MB in PDH. Summed over a process tree, the
+committed figure does not count a shared allocation twice.
+
+v0.1.1 read PDH, which costs about 4.5 MB of memory once loaded.
 
 **The system.**
 
@@ -65,7 +77,7 @@ Download `exepert-vitals-vX.Y.Z-windows-x86_64.zip` from
 1. Check it against `SHA256SUMS`:
 
    ```powershell
-   (Get-FileHash .\exepert-vitals-v0.1.1-windows-x86_64.zip -Algorithm SHA256).Hash
+   (Get-FileHash .\exepert-vitals-v0.1.2-windows-x86_64.zip -Algorithm SHA256).Hash
    ```
 
 2. Unzip it anywhere and run `exepert-vitals.exe`.
@@ -106,7 +118,7 @@ exepert-vitals.exe threads --pid 1234 --seconds 5
 Other options:
 
 - `--frame-trace <file>`: follow a GPUI frame trace.
-- `--no-gpu`: skip the PDH GPU counters.
+- `--no-gpu`: skip the GPU statistics.
 - `--interval-ms <n>`: change the sampling interval.
 - `--renderer warp|hardware`: choose how the window is drawn.
 
@@ -146,7 +158,7 @@ python scripts/validate-report.py report.json
 
 ## Budgets, measured
 
-The monitor holds itself to these budgets. The figures below are for v0.1.1
+The monitor holds itself to these budgets. The figures below are for v0.1.2
 (ReleaseSmall). They were measured on the author's PC:
 
 - Windows 11 26H2, 32 logical processors, 128 GB RAM, GeForce RTX 3060;
@@ -154,17 +166,28 @@ The monitor holds itself to these budgets. The figures below are for v0.1.1
 - EXEPERT Desktop Stable running with 40 processes.
 
 A second `exepert-vitals record --pid <monitor>` instance measured the
-window over 30–60 s.
+window over 2 minutes, after a 2-minute warm-up (WARP's memory settles only
+after about a minute).
 
 | Budget | Target | Measured |
 |---|---|---|
-| exe size | under 2 MB | **1,938,944 bytes** (1.85 MiB, baseline x86-64) |
-| idle private memory, no target | under 15 MB | **11.8 MB** commit, **9.1 MB** private working set (p50) |
-| idle private memory, watching EXEPERT (40 processes), GPU counters off | under 15 MB | **12.3 MB** commit, **9.7 MB** private working set (p50) |
-| idle private memory, watching EXEPERT, GPU counters on | under 15 MB | **not met: 17.3 MB** commit (p95 18.3), 14.5 MB private working set (p95 15.2). PDH alone costs about 4.5 MB once loaded. |
-| sampling | 1 Hz | every 0.99–1.00 s; a sample takes 18–35 ms here |
-| wake-ups while minimised | 0 | **0/s** (p50 and p95 over 60 s, 0% CPU; 2 in the second it was minimised) |
+| exe size | under 2 MB | **1,936,896 bytes** (1.85 MiB, baseline x86-64) |
+| idle private memory, no target | under 15 MB | 19.3 MB commit, **13.5 MB** private working set (p50) |
+| idle private memory, watching EXEPERT (40 processes), GPU statistics on | under 15 MB | 20.2 MB commit, 15.9 MB private working set (p50) |
+| sampling | 1 Hz | every 0.99–1.00 s; a sample takes 15–20 ms here |
+| wake-ups while minimised | 0 | **0/s** (p50, p95 and max over 60 s, 0% CPU) |
 | redraw only on change | yes | one frame per sample, plus input and hover animations; none while minimised |
+
+Task Manager's Memory column is the private working set: it is under 15 MB
+with no target and just over it while watching EXEPERT. The commit is over
+15 MB in steady state, so **the idle-memory budget is not met there**.
+
+- **First minute.** Commit is 12–13 MB.
+- **After about a minute.** Direct3D's software rasteriser (WARP) grows its
+  own pools to about 8 MB more, and keeps them for most of each second.
+  `IDXGIDevice3::Trim`, `Flush`, a lower frame latency and a delayed trim did
+  not change that.
+- **The hardware renderer** stays flat, but at 59 MB.
 
 ### How it stays small
 
@@ -182,17 +205,19 @@ window over 30–60 s.
 
   WARP also means the monitor does not touch the GPU it measures. Use
   `--renderer hardware` for the driver instead.
+- **No PDH.** GPU statistics come from `D3DKMTQueryStatistics` in gdi32,
+  which is loaded anyway. PDH's GPU counters cost about 4.5 MB.
 - **Trimming when idle.** dvui's DX11 backend makes new buffers for every
   draw call. Before the loop sleeps (and when minimised) the monitor calls
-  `IDXGIDevice3::Trim`, which gives back about 10 MB of Direct3D pools.
+  `IDXGIDevice3::Trim`, which gives back what Direct3D will release.
 - **One frame per change.** The message loop blocks in
   `MsgWaitForMultipleObjectsEx` until input, the next sample or a dvui
   animation needs a frame. While minimised it sleeps in `WaitMessage`: no
   sampling, no drawing, no timers.
-- **Loaded only when needed.** PDH is loaded only when there is a target. The
-  kernel's process list (about 1.5 MB) is freed between samples.
-- **Folded helpers.** 33 WebView2 renderers become one row, which is both
-  easier to read and cheaper to draw.
+- **Freed between samples.** The kernel's process list (about 1.5 MB) is
+  freed after each sample.
+- **Few draw calls.** 33 WebView2 renderers fold into one row, and each
+  sparkline is one triangle mesh.
 
 Shell add-ons that inject into every process (Windhawk and Start11 on the
 author's PC) add a thread and some memory to the monitor too.
@@ -232,6 +257,7 @@ a `v*` tag publishes a release with the zip and `SHA256SUMS`.
 | Path | What |
 |---|---|
 | `src/sampler.zig` | one sample of the tree, the system and the monitor |
+| `src/kmt.zig` | GPU memory and engine use per process (`D3DKMTQueryStatistics`) |
 | `src/tree.zig` | process-tree grouping and labelling (pure, tested) |
 | `src/stats.zig` | rates, wake-ups, percentiles, leak slope (pure, tested) |
 | `src/report.zig`, `src/history.zig` | the JSON exports (tested by parsing their output) |

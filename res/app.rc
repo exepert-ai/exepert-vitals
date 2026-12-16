@@ -2,8 +2,8 @@
 1 ICON "app.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,1,1,0
-PRODUCTVERSION 0,1,1,0
+FILEVERSION 0,1,2,0
+PRODUCTVERSION 0,1,2,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -13,12 +13,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "EXEPERT AI"
       VALUE "FileDescription", "exepert-vitals: a small monitor for an app's process tree"
-      VALUE "FileVersion", "0.1.1"
+      VALUE "FileVersion", "0.1.2"
       VALUE "InternalName", "exepert-vitals"
       VALUE "LegalCopyright", "Copyright (c) 2026 Akmal Alif. MIT License."
       VALUE "OriginalFilename", "exepert-vitals.exe"
       VALUE "ProductName", "exepert-vitals"
-      VALUE "ProductVersion", "0.1.1"
+      VALUE "ProductVersion", "0.1.2"
     END
   END
   BLOCK "VarFileInfo"

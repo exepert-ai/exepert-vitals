@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2 (2026-12-16)
+
+- **GPU statistics now come from `D3DKMTQueryStatistics`** instead of PDH, which saves about 4.5 MB of the monitor's memory.
+  - Engine % and shared memory are unchanged.
+  - Dedicated memory is now what the process itself committed. PDH also counted allocations opened from other processes (EXEPERT's WebView2 GPU process: 170 MB now, 526 MB in PDH).
+  - Processes are opened with `PROCESS_QUERY_INFORMATION` for these statistics.
+- Each sparkline is one triangle mesh (fewer draw calls, no path tessellation).
+- The README's memory figures are now steady-state, measured after WARP's warm-up. The earlier ones were first-minute figures.
+
 ## 0.1.1 (2026-12-16)
 
 - Fix: the 0.1.0 release exe was built for the CI runner's CPU and stopped with an illegal instruction on other machines. Builds now default to baseline x86-64 Windows.

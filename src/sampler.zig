@@ -7,8 +7,8 @@
 //!   I/O bytes and each thread's context switches).
 //! - `K32GetProcessMemoryInfo` with `PROCESS_MEMORY_COUNTERS_EX2` for the
 //!   tree's memory (private working set, working set, commit).
-//! - PDH `\GPU Process Memory(pid_N*)\...` and
-//!   `\GPU Engine(pid_N*)\Utilization Percentage` for GPU use per process.
+//! - `D3DKMTQueryStatistics` (kmt.zig) for GPU memory and engine use per
+//!   process, the source Task Manager reads.
 //! - `K32GetPerformanceInfo`, `SystemPageFileInformation` and
 //!   `GetDiskFreeSpaceExW` for the system.
 
@@ -16,7 +16,7 @@ const std = @import("std");
 const win = @import("win.zig");
 const stats = @import("stats.zig");
 const tree = @import("tree.zig");
-const gpu_parse = @import("gpu_parse.zig");
+const kmt = @import("kmt.zig");
 const frametrace = @import("frametrace.zig");
 const model = @import("model.zig");
 
@@ -104,7 +104,9 @@ pub const Sampler = struct {
     cmd_types: std.AutoHashMapUnmanaged(KindKey, CmdType) = .empty,
     thread_scratch: std.ArrayList(stats.ThreadCount) = .empty,
     target: Target = .none,
-    gpu: ?Gpu = null,
+    gpu: ?kmt.Gpu = null,
+    /// GPU statistics are read in this sample.
+    gpu_active: bool = false,
     gpu_enabled: bool,
     gpu_unavailable: bool = false,
     explorer: ExplorerWatch = .{},
@@ -210,17 +212,17 @@ pub const Sampler = struct {
         snap.target_found = self.roots.items.len > 0;
         try tree.collect(gpa, self.nodes.items, self.roots.items, &self.members);
 
-        // GPU counters follow the tree and the monitor. Without a target
-        // PDH is not loaded at all (it costs about 4.5 MB once loaded).
+        // GPU statistics follow the tree and the monitor, only with a target.
+        self.gpu_active = false;
         if (self.gpu_enabled and self.members.items.len > 0) {
-            // No GPU counters on this machine (a VM, a server): ask once.
+            // No WDDM adapter on this machine (a VM, a server): ask once.
             if (self.gpu == null and !self.gpu_unavailable) {
-                self.gpu = Gpu.init();
+                self.gpu = kmt.Gpu.init();
                 self.gpu_unavailable = self.gpu == null;
             }
             if (self.gpu) |*g| {
-                try g.sync(gpa, self.infos.items, self.members.items, self.self_pid);
-                g.collect(gpa);
+                g.beginSample();
+                self.gpu_active = true;
             }
         }
 
@@ -244,6 +246,9 @@ pub const Sampler = struct {
                 try self.fillRow(info, &snap.self_row, dt_s);
                 break;
             }
+        }
+        if (self.gpu_active) {
+            if (self.gpu) |*g| g.endSample();
         }
 
         self.readSystem(&snap.system);
@@ -357,11 +362,19 @@ pub const Sampler = struct {
         row.ws = info.ws;
         row.private_ws = info.private_ws;
         row.commit = info.commit;
-        if (memInfo(info.pid)) |mi| {
-            row.opened = true;
-            row.ws = mi.counters.working_set_size;
-            row.commit = mi.counters.private_usage;
-            if (mi.ex2) row.private_ws = mi.counters.private_working_set_size;
+        // Query rights for the GPU statistics; limited rights still give
+        // memory for processes we may not query (elevated ones).
+        const handle = win.OpenProcess(win.PROCESS_QUERY_INFORMATION, 0, info.pid) orelse win.openLimited(info.pid);
+        defer if (handle) |h| {
+            _ = win.CloseHandle(h);
+        };
+        if (handle) |h| {
+            if (memInfo(h)) |mi| {
+                row.opened = true;
+                row.ws = mi.counters.working_set_size;
+                row.commit = mi.counters.private_usage;
+                if (mi.ex2) row.private_ws = mi.counters.private_working_set_size;
+            }
         }
 
         const threads = try self.threadsOf(info);
@@ -397,11 +410,15 @@ pub const Sampler = struct {
         gop.value_ptr.io_o = info.io_o;
         gop.value_ptr.seen = true;
 
-        if (self.gpu) |*g| {
-            if (g.forPid(info.pid)) |v| {
-                row.gpu_dedicated = v.dedicated;
-                row.gpu_shared = v.shared;
-                row.gpu_pct = v.pct;
+        if (self.gpu_active) {
+            if (self.gpu) |*g| {
+                if (handle) |h| {
+                    if (g.query(gpa, h, info.pid)) |v| {
+                        row.gpu_dedicated = v.dedicated;
+                        row.gpu_shared = v.shared;
+                        row.gpu_pct = v.pct;
+                    }
+                }
             }
         }
     }
@@ -545,9 +562,7 @@ pub const Sampler = struct {
 
 const MemInfo = struct { counters: win.PROCESS_MEMORY_COUNTERS_EX2, ex2: bool };
 
-fn memInfo(pid: u32) ?MemInfo {
-    const h = win.openLimited(pid) orelse return null;
-    defer _ = win.CloseHandle(h);
+fn memInfo(h: win.HANDLE) ?MemInfo {
     var c = std.mem.zeroes(win.PROCESS_MEMORY_COUNTERS_EX2);
     c.cb = @sizeOf(win.PROCESS_MEMORY_COUNTERS_EX2);
     if (win.K32GetProcessMemoryInfo(h, &c, c.cb) != 0) return .{ .counters = c, .ex2 = true };
@@ -628,134 +643,6 @@ const ExplorerWatch = struct {
         }
         const s = stats.slopePerMinute(ts[0..self.n], vs[0..self.n]) orelse return null;
         return .{ .mb_per_min = s, .window_s = window };
-    }
-};
-
-/// GPU use per process through PDH: three wildcard counters,
-/// `\GPU Engine(*)\Utilization Percentage` and
-/// `\GPU Process Memory(*)\Dedicated Usage` / `Shared Usage`, whose
-/// instances are named `pid_N_...`; only the watched pids are kept. (One
-/// `pid_N*` counter set per process costs PDH an instance walk per counter
-/// on every collect: 3 instead of 3 per process.)
-const Gpu = struct {
-    pub const Values = struct { dedicated: ?u64, shared: ?u64, pct: ?f64 };
-    const Mem = struct { dedicated: u64 = 0, shared: u64 = 0, seen_d: bool = false, seen_s: bool = false };
-
-    query: win.PDH_HQUERY,
-    engine: win.PDH_HCOUNTER,
-    dedicated: win.PDH_HCOUNTER,
-    shared: win.PDH_HCOUNTER,
-    wanted: std.AutoHashMapUnmanaged(u32, Mem) = .empty,
-    buf: []align(8) u8 = &.{},
-    acc: gpu_parse.EngineAccumulator = .{},
-    engine_ok: bool = false,
-
-    fn init() ?Gpu {
-        var q: ?win.PDH_HQUERY = null;
-        if (win.PdhOpenQueryW(null, 0, &q) != 0) return null;
-        var e: ?win.PDH_HCOUNTER = null;
-        var d: ?win.PDH_HCOUNTER = null;
-        var sh: ?win.PDH_HCOUNTER = null;
-        var p16: [96]u16 = undefined;
-        const ok = win.PdhAddEnglishCounterW(q.?, win.utf8ToUtf16Z(&p16, "\\GPU Engine(*)\\Utilization Percentage").?, 0, &e) == 0 and
-            win.PdhAddEnglishCounterW(q.?, win.utf8ToUtf16Z(&p16, "\\GPU Process Memory(*)\\Dedicated Usage").?, 0, &d) == 0 and
-            win.PdhAddEnglishCounterW(q.?, win.utf8ToUtf16Z(&p16, "\\GPU Process Memory(*)\\Shared Usage").?, 0, &sh) == 0;
-        if (!ok) {
-            _ = win.PdhCloseQuery(q.?);
-            return null;
-        }
-        return .{ .query = q.?, .engine = e.?, .dedicated = d.?, .shared = sh.? };
-    }
-
-    fn deinit(self: *Gpu, gpa: Allocator) void {
-        _ = win.PdhCloseQuery(self.query);
-        self.wanted.deinit(gpa);
-        if (self.buf.len > 0) gpa.free(self.buf);
-        self.buf = &.{};
-        self.acc.deinit(gpa);
-    }
-
-    fn sync(self: *Gpu, gpa: Allocator, infos: []const Info, members: []const tree.Member, self_pid: u32) !void {
-        self.wanted.clearRetainingCapacity();
-        for (members) |m| try self.wanted.put(gpa, infos[m.index].pid, .{});
-        try self.wanted.put(gpa, self_pid, .{});
-    }
-
-    fn collect(self: *Gpu, gpa: Allocator) void {
-        self.acc.clear();
-        self.engine_ok = false;
-        if (win.PdhCollectQueryData(self.query) != 0) return;
-        defer {
-            // The formatted arrays are only needed during the sample.
-            if (self.buf.len > 0) gpa.free(self.buf);
-            self.buf = &.{};
-        }
-        if (self.readArray(gpa, self.dedicated, win.PDH_FMT_LARGE)) |items| {
-            for (items) |it| self.addMem(it, true);
-        }
-        if (self.readArray(gpa, self.shared, win.PDH_FMT_LARGE)) |items| {
-            for (items) |it| self.addMem(it, false);
-        }
-        if (self.readArray(gpa, self.engine, win.PDH_FMT_DOUBLE | win.PDH_FMT_NOCAP100)) |items| {
-            self.engine_ok = true;
-            for (items) |it| {
-                if (it.value.status > win.PDH_CSTATUS_NEW_DATA) continue;
-                const inst = instanceOf(it) orelse continue;
-                if (!self.wanted.contains(inst.pid)) continue;
-                self.acc.add(gpa, inst, it.value.value.double_value) catch continue;
-            }
-        }
-    }
-
-    fn instanceOf(it: win.PDH_FMT_COUNTERVALUE_ITEM_W) ?gpu_parse.Instance {
-        // Names are ASCII; `adapter` and `engtype` point into this buffer,
-        // which is only read inside `collect`.
-        const S = struct {
-            var name8: [160]u8 = undefined;
-        };
-        const n = win.utf16ToUtf8(&S.name8, std.mem.span(it.name));
-        return gpu_parse.parseInstance(n);
-    }
-
-    fn addMem(self: *Gpu, it: win.PDH_FMT_COUNTERVALUE_ITEM_W, dedicated: bool) void {
-        if (it.value.status > win.PDH_CSTATUS_NEW_DATA) return;
-        const inst = instanceOf(it) orelse return;
-        const m = self.wanted.getPtr(inst.pid) orelse return;
-        const v: u64 = @intCast(@max(it.value.value.large_value, 0));
-        if (dedicated) {
-            m.dedicated += v;
-            m.seen_d = true;
-        } else {
-            m.shared += v;
-            m.seen_s = true;
-        }
-    }
-
-    fn readArray(self: *Gpu, gpa: Allocator, counter: win.PDH_HCOUNTER, format: u32) ?[]const win.PDH_FMT_COUNTERVALUE_ITEM_W {
-        var size: u32 = 0;
-        var count: u32 = 0;
-        var st = win.PdhGetFormattedCounterArrayW(counter, format, &size, &count, null);
-        if (st != win.PDH_MORE_DATA) return if (st == 0) &.{} else null;
-        if (size > self.buf.len) {
-            if (self.buf.len > 0) gpa.free(self.buf);
-            self.buf = &.{};
-            self.buf = gpa.alignedAlloc(u8, .@"8", size + 4096) catch return null;
-        }
-        size = @intCast(self.buf.len);
-        st = win.PdhGetFormattedCounterArrayW(counter, format, &size, &count, @ptrCast(self.buf.ptr));
-        if (st != 0) return null;
-        const items: [*]const win.PDH_FMT_COUNTERVALUE_ITEM_W = @ptrCast(self.buf.ptr);
-        return items[0..count];
-    }
-
-    fn forPid(self: *const Gpu, pid: u32) ?Values {
-        const m = self.wanted.get(pid) orelse return null;
-        // A process with no GPU allocations has no instance: it uses none.
-        return .{
-            .dedicated = m.dedicated,
-            .shared = m.shared,
-            .pct = if (self.engine_ok) self.acc.busiest(pid) else null,
-        };
     }
 };
 

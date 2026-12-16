@@ -123,6 +123,7 @@ pub extern "ntdll" fn NtQueryInformationProcess(
 // ---------------------------------------------------------------- kernel32
 
 pub const PROCESS_QUERY_LIMITED_INFORMATION: DWORD = 0x1000;
+pub const PROCESS_QUERY_INFORMATION: DWORD = 0x0400;
 
 pub const PROCESS_MEMORY_COUNTERS_EX2 = extern struct {
     cb: DWORD,
@@ -220,40 +221,6 @@ pub const FILE_SHARE_WRITE: DWORD = 2;
 pub const FILE_SHARE_DELETE: DWORD = 4;
 pub const OPEN_EXISTING: DWORD = 3;
 pub const FILE_ATTRIBUTE_NORMAL: DWORD = 0x80;
-
-// ---------------------------------------------------------------- pdh
-
-pub const PDH_HQUERY = *opaque {};
-pub const PDH_HCOUNTER = *opaque {};
-pub const PDH_FMT_DOUBLE: DWORD = 0x00000200;
-pub const PDH_FMT_LARGE: DWORD = 0x00000400;
-pub const PDH_FMT_NOCAP100: DWORD = 0x00008000;
-pub const PDH_MORE_DATA: i32 = @bitCast(@as(u32, 0x800007D2));
-pub const PDH_CSTATUS_VALID_DATA: DWORD = 0;
-pub const PDH_CSTATUS_NEW_DATA: DWORD = 1;
-
-pub const PDH_FMT_COUNTERVALUE = extern struct {
-    status: DWORD,
-    value: extern union {
-        long_value: i32,
-        double_value: f64,
-        large_value: i64,
-        ansi: ?[*:0]const u8,
-        wide: ?[*:0]const u16,
-    },
-};
-
-pub const PDH_FMT_COUNTERVALUE_ITEM_W = extern struct {
-    name: [*:0]const u16,
-    value: PDH_FMT_COUNTERVALUE,
-};
-
-pub extern "pdh" fn PdhOpenQueryW(source: ?[*:0]const u16, user: usize, query: *?PDH_HQUERY) callconv(.winapi) i32;
-pub extern "pdh" fn PdhAddEnglishCounterW(query: PDH_HQUERY, path: [*:0]const u16, user: usize, counter: *?PDH_HCOUNTER) callconv(.winapi) i32;
-pub extern "pdh" fn PdhCollectQueryData(query: PDH_HQUERY) callconv(.winapi) i32;
-pub extern "pdh" fn PdhGetFormattedCounterArrayW(counter: PDH_HCOUNTER, format: DWORD, size: *DWORD, count: *DWORD, items: ?[*]PDH_FMT_COUNTERVALUE_ITEM_W) callconv(.winapi) i32;
-pub extern "pdh" fn PdhCloseQuery(query: PDH_HQUERY) callconv(.winapi) i32;
-pub extern "pdh" fn PdhRemoveCounter(counter: PDH_HCOUNTER) callconv(.winapi) i32;
 
 // ---------------------------------------------------------------- user32
 

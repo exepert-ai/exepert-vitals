@@ -599,9 +599,10 @@ fn cell(src: std.builtin.SourceLocation, id: usize, s: []const u8, w: f32, right
 }
 
 /// A line of `values` (oldest first) scaled from zero to its peak, the
-/// newest point at the right edge, over a faint area. The area is one
-/// triangle mesh and the line one stroke: two draw calls per sparkline
-/// (the DX11 backend makes new buffers for every draw call).
+/// newest point at the right edge, over a faint area. Area and line are one
+/// triangle mesh, drawn in one call: the backend makes new buffers for
+/// every draw call, and a path stroke's tessellated joins made WARP hold
+/// about 10 MB more once the line had a minute of points.
 fn sparkline(src: std.builtin.SourceLocation, id: usize, values: []const f32, slots: usize, color: dvui.Color, height: f32) void {
     var box = dvui.box(src, .{}, .{ .id_extra = id, .expand = .horizontal, .min_size_content = .{ .w = 60, .h = height } });
     defer box.deinit();
@@ -616,33 +617,30 @@ fn sparkline(src: std.builtin.SourceLocation, id: usize, values: []const f32, sl
     peak *= 1.12;
     const step = r.w / @as(f32, @floatFromInt(@max(slots, 2) - 1));
     const x0 = r.x + r.w - step * @as(f32, @floatFromInt(values.len - 1));
-    // Area: a strip from the baseline up to each point.
-    area: {
-        const n: usize = values.len;
-        var tb = dvui.Triangles.Builder.init(arena(), n * 2, (n - 1) * 6) catch break :area;
-        const fill: dvui.Color.PMA = .fromColor(color.opacity(0.14));
-        const base = r.y + r.h;
-        for (values, 0..) |v, i| {
-            const x = x0 + step * @as(f32, @floatFromInt(i));
-            const vv = if (std.math.isNan(v)) 0 else v;
-            tb.appendVertex(.{ .pos = .{ .x = x, .y = base - r.h * (vv / peak) }, .col = fill });
-            tb.appendVertex(.{ .pos = .{ .x = x, .y = base }, .col = fill });
-        }
-        for (0..n - 1) |i| {
-            const a: dvui.Vertex.Index = @intCast(i * 2);
-            tb.appendTriangles(&.{ a, a + 1, a + 2, a + 1, a + 3, a + 2 });
-        }
-        dvui.renderTriangles(tb.build_unowned(), null) catch {};
-    }
-    var path: dvui.Path.Builder = .init(arena());
-    defer path.deinit();
+    const base = r.y + r.h;
+    const n: usize = values.len;
+    // Per point: two area vertices (top, baseline) and two line vertices
+    // (above and below the top); per segment: two area and two line
+    // triangles.
+    var tb = dvui.Triangles.Builder.init(arena(), n * 4, (n - 1) * 12) catch return;
+    const fill: dvui.Color.PMA = .fromColor(color.opacity(0.14));
+    const ink: dvui.Color.PMA = .fromColor(color);
+    const half = 0.8 * rs.s;
     for (values, 0..) |v, i| {
-        if (std.math.isNan(v)) continue;
         const x = x0 + step * @as(f32, @floatFromInt(i));
-        const y = r.y + r.h - r.h * (v / peak);
-        path.addPoint(.{ .x = x, .y = y });
+        const vv = if (std.math.isNan(v)) 0 else v;
+        const y = base - r.h * (vv / peak);
+        tb.appendVertex(.{ .pos = .{ .x = x, .y = y }, .col = fill });
+        tb.appendVertex(.{ .pos = .{ .x = x, .y = base }, .col = fill });
+        tb.appendVertex(.{ .pos = .{ .x = x, .y = y - half }, .col = ink });
+        tb.appendVertex(.{ .pos = .{ .x = x, .y = y + half }, .col = ink });
     }
-    dvui.Path.stroke(&.{path.build()}, .{ .thickness = 1.6 * rs.s, .color = .{ .color = color } });
+    for (0..n - 1) |i| {
+        const a: dvui.Vertex.Index = @intCast(i * 4);
+        tb.appendTriangles(&.{ a, a + 1, a + 4, a + 1, a + 5, a + 4 });
+        tb.appendTriangles(&.{ a + 2, a + 3, a + 6, a + 3, a + 7, a + 6 });
+    }
+    dvui.renderTriangles(tb.build_unowned(), null) catch {};
 }
 
 /// A horizontal fill bar for a fraction 0..1.
@@ -1052,7 +1050,9 @@ fn explorerPanel() void {
     }
     kv(1, "explorer.exe", print("pid {d}", .{e.pid}), th.text);
     kv(2, "Private bytes", bytes(e.commit), th.text);
-    if (e.mb_per_min) |r| {
+    if (e.mb_per_min) |rate_raw| {
+        // No "-0.0" for a flat line.
+        const r = if (@abs(rate_raw) < 0.05) 0 else rate_raw;
         const color = if (e.flagged) th.red else th.lime;
         dvui.labelNoFmt(@src(), print("{s}{d:.1} MB/min", .{ if (r >= 0) "+" else "", r }), .{}, .{ .color_text = .{ .color = color }, .font = big_mono });
         text(@src(), 3, if (e.flagged) print("LEAKING: over {d:.0} MB/min ({d:.1} min of samples)", .{ model.leak_threshold_mb_per_min, e.window_s / 60 }) else print("under {d:.0} MB/min ({d:.1} min of samples)", .{ model.leak_threshold_mb_per_min, e.window_s / 60 }), if (e.flagged) th.red else th.dim, .{});

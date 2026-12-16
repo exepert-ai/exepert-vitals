@@ -6,7 +6,7 @@ const std = @import("std");
 pub const win = @import("win.zig");
 pub const stats = @import("stats.zig");
 pub const tree = @import("tree.zig");
-pub const gpu_parse = @import("gpu_parse.zig");
+pub const kmt = @import("kmt.zig");
 pub const frametrace = @import("frametrace.zig");
 pub const model = @import("model.zig");
 pub const history = @import("history.zig");
@@ -38,7 +38,7 @@ pub fn selfExeBytes() u64 {
 test {
     _ = stats;
     _ = tree;
-    _ = gpu_parse;
+    _ = kmt;
     _ = frametrace;
     _ = model;
     _ = history;

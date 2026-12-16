@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const version = "0.1.1";
+const version = "0.1.2";
 
 pub fn build(b: *std.Build) void {
     // A portable exe by default: baseline x86-64 Windows, not the build
@@ -26,7 +26,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     core.addOptions("build_options", options);
-    core.linkSystemLibrary("pdh", .{});
+    core.linkSystemLibrary("gdi32", .{});
 
     // dvui with its native DX11 backend; no SDL, FreeType, tree-sitter or
     // file-dialog library, to keep the exe small.

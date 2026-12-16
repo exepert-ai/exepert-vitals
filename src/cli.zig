@@ -26,7 +26,7 @@ pub const usage =
     \\  --pid <n>             watch this process and its children
     \\  --interval-ms <n>     time between samples (default 1000)
     \\  --frame-trace <file>  follow an EXEPERT_FRAME_TRACE log (the GPUI build's stderr)
-    \\  --no-gpu              skip the PDH GPU counters
+    \\  --no-gpu              skip the GPU statistics
     \\  --renderer <r>        (window) warp (default: software, no GPU driver loaded)
     \\                        or hardware (the GPU's Direct3D 11 driver)
     \\  --json                (once) print JSON instead of a table
